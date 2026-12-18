@@ -4,22 +4,24 @@
   var E = window.KTC.engine, B = window.KTC.bots;
 
   var TEMPO = { unhurried: 1.5, steady: 1.15, brisk: 0.85 };
-  /* clock is a study aid and stays off: with the beats drawn on the table the game is far too predictable. */
-  var DEFAULTS = { players: 4, specials: false, apology: 5, tempo: "steady", sync: "loose", clock: false, reveal: false, peek: false };
+  /* clock is a study aid and stays off: with the beats drawn on the table the game is far too predictable.
+     SETTINGS_V goes up when a default changes, so a choice saved under the old default does not pin it. */
+  var DEFAULTS = { players: 4, specials: true, refill: false, tempo: "steady", sync: "loose", clock: false, reveal: false, peek: false };
+  var SETTINGS_V = 3, RESET_ON_UPGRADE = ["specials", "refill"];
   var SYNC_HELP = {
     tight: "They keep near-perfect time and never pad a stack. This is a table that has found the language.",
     loose: "Their timing drifts, so a stack can land a beat early or late. Now and then one misses a stack, or tucks small bills under a plain one.",
-    messy: "Timing is all over the place, and padded stacks are common. Expect to apologize."
+    messy: "Timing is all over the place, and padded stacks are common. Expect to lose a check or two to it."
   };
-  var BEAT_NAMES = ["$20s", "$10s", "$5s", "$1s", "Last call"];
   var ORDINALS = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
   var SPECIAL = {
     double: { mini: "\u00d72", what: "Double", small: "pile counts twice" },
     change: { mini: "\u22645", what: "Loose change", small: "covers up to $5 short" },
     lint: { mini: "lint", what: "Pocket lint", small: "worth nothing" },
+    even: { mini: "\u2248", what: "Call it even", small: "right tens is exact" },
     house: { mini: "free", what: "On the house", small: "play it alone" }
   };
-  var LS_SETTINGS = "ktc.settings.v1", LS_RECORD = "ktc.record.v1";
+  var LS_SETTINGS = "ktc.settings.v1", LS_RECORD = "ktc.record.v2";
 
   var S = {
     settings: null, g: null, night: 1,
@@ -28,7 +30,7 @@
     moves: [],                 // what the table has seen this round
     res: null, pile: [], shown: 0,
     handView: null, sizes: null, meters: null, fresh: {},
-    log: [], record: { nights: 0, wins: 0, best: 0 },
+    log: [], record: { nights: 0, won: 0, of: 0, best: 0 },
     token: 0, last: 0, landed: -1, nowShown: -2
   };
 
@@ -58,29 +60,34 @@
     return el("span", { class: "mini sp" + (c.k === "lint" ? " lint" : ""), text: SPECIAL[c.k].mini });
   }
   function sortedForShow(cards) {
-    var order = { cash: 0, double: 1, change: 2, lint: 3, house: 4 };
+    var order = { cash: 0, double: 1, change: 2, even: 3, lint: 4, house: 5 };
     return cards.slice().sort(function (a, b) { return (order[a.k] - order[b.k]) || (b.v - a.v); });
   }
 
   /* ---------- time on the check: only drawn with the clock setting on ----------
-     The lead-in and the $20 beat share the first column. The playhead keeps one speed until
-     last call, then slows and parks. These shares match the column widths in styles.css. */
-  var LEAD_X = 0.14, BEAT_X = 0.165, CLOSE_X = LEAD_X + 4 * BEAT_X;
+     The lead-in and the first beat share the first column. The playhead keeps one speed until
+     last call, then slows and parks. */
+  var CLOSE_X = 0.8;
+  function clockOf() { return S.W || B.windows(TEMPO[S.settings.tempo] || 1.15, S.settings.sync); }
   function xOf(t) {
-    var W = S.W;
-    if (!W) return 0;
-    if (t <= W.lead) return LEAD_X * Math.max(0, t) / W.lead;
-    if (t < W.close) return LEAD_X + BEAT_X * (t - W.lead) / W.beat;
+    var W = clockOf();
+    if (t < W.close) return CLOSE_X * Math.max(0, t) / W.close;
     return Math.min(0.975, CLOSE_X + (1 - CLOSE_X) * (t - W.close) / W.tail);
   }
+  /* The beat columns for this round: a name for each, and where each one ends across the lane. */
+  function clockShape() {
+    var W = clockOf(), edges = [];
+    for (var i = 1; i <= W.dens.length; i++) edges.push(CLOSE_X * (W.lead + i * W.beat) / W.close);
+    return { names: W.dens.map(function (d) { return "$" + d + "s"; }).concat("Last call"), edges: edges };
+  }
   function beatLabel(t) {
-    var b = B.beatIndex(t, S.W);
-    return b === "close" ? "last call" : "the " + BEAT_NAMES[b].replace("s", "") + " beat";
+    var W = clockOf(), b = B.beatIndex(t, W);
+    return b === "close" ? "last call" : "the $" + W.dens[b] + " beat";
   }
   function nowIndex() {
     if (S.phase !== "round" || !S.W) return -1;
     var b = B.beatIndex(S.t, S.W);
-    return b === "close" ? 4 : b;
+    return b === "close" ? S.W.dens.length : b;
   }
   /* Moves the playhead, and fills in the heading of the beat the table is in. */
   function setPlayhead() {
@@ -97,7 +104,7 @@
   /* ---------- a night ---------- */
   function newNight() {
     S.token++;
-    S.g = E.newGame({ players: S.settings.players, specials: S.settings.specials, apology: S.settings.apology });
+    S.g = E.newGame({ players: S.settings.players, specials: S.settings.specials, refill: S.settings.refill });
     S.phase = "ready"; S.moves = []; S.res = null; S.pile = []; S.shown = 0; S.sel = [];
     S.handView = null; S.sizes = null; S.meters = null; S.fresh = {}; S.log = []; S.brains = []; S.W = null; S.t = 0;
     render();
@@ -113,7 +120,7 @@
     var g = S.g;
     if (S.phase !== "ready" && S.phase !== "result") return;
     if (!E.startRound(g)) return;
-    S.W = B.windows(TEMPO[S.settings.tempo] || 1.15, S.settings.sync);
+    S.W = B.windows(TEMPO[S.settings.tempo] || 1.15, S.settings.sync, g.owed);      // which bills get a beat depends on what is owed
     ensureBrains();
     S.brains.forEach(function (b) { b.reset(g, S.W, Math.random); });
     S.t = 0; S.sel = []; S.res = null; S.pile = []; S.shown = 0; S.fresh = {}; S.landed = -1;
@@ -223,10 +230,9 @@
     g.hands[0].forEach(function (c) { if (!had[c.id]) S.fresh[c.id] = 1; });
     S.handView = null; S.sizes = null; S.meters = null; S.shown = S.pile.length;
     S.log.push(logLine(res));
-    if (g.phase === "won" || g.phase === "lost") {
+    if (g.phase === "over") {
       S.phase = "over";
-      S.record.nights++;
-      if (g.phase === "won") { S.record.wins++; S.record.best = Math.max(S.record.best, E.cashLeft(g)); }
+      S.record.nights++; S.record.won += g.wins; S.record.of += g.nightLength; S.record.best = Math.max(S.record.best, g.wins);
       save(LS_RECORD, S.record);
     } else S.phase = "result";
     render();
@@ -251,49 +257,38 @@
     });
     var outs = res.outs.filter(function (o) { return !o.empty; }).map(function (o) { return who(o.seat); });
     var said = parts.join(", then ") + (outs.length ? (parts.length ? "; " : "") + outs.join(", ") + " out" : "");
-    var end = res.covered
-      ? (res.exact ? "Pile " + sumText(res) + ". Exact." : "Pile " + sumText(res) + ". Paid, " + money(res.tip) + " tip.")
-      : "Pile " + sumText(res) + ". Short by " + money(res.short) + ", now owe " + money(res.newOwed) + ".";
+    var end = res.how === "passed" ? "Nobody put anything in. Let go."
+      : res.covered ? "Pile " + sumText(res) + (res.evened && res.pile !== res.owedBefore ? ". Called even." : res.exact ? ". Exact." : ". Won, " + money(res.tip) + " over.")
+      : "Pile " + sumText(res) + ". Short by " + money(res.short) + ". Lost.";
+    if (res.bonusTo && res.bonusTo.length) end += " " + plural(res.bonusTo.length, "bonus card") + ": " + res.bonusTo.map(who).join(", ") + ".";
     return name + ": " + (said ? said + ". " : "") + end;
   }
 
   /* ---------- rendering ---------- */
   function metersNow() {
     var g = S.g;
-    return { paid: g.paid.length, current: !!g.check, total: g.nightLength, atm: g.deck.length, spare: E.spare(g), phase: g.phase };
+    return { done: g.done.length, current: !!g.check, total: g.nightLength, wins: g.wins, lost: g.done.length - g.wins };
   }
   function renderBar() {
-    var m = S.meters || metersNow(), night = $("m-night"), atm = $("m-atm"), spare = $("m-spare");
+    var m = S.meters || metersNow(), night = $("m-night"), won = $("m-won"), lost = $("m-lost");
     night.textContent = "";
     if (S.phase === "over") night.appendChild(document.createTextNode("Night over"));
     else {
       night.appendChild(document.createTextNode("Check "));
-      night.appendChild(el("b", { text: String(Math.max(1, Math.min(m.total, m.paid + (m.current || S.phase === "ready" ? 1 : 0)))) }));
+      night.appendChild(el("b", { text: String(Math.max(1, Math.min(m.total, m.done + (m.current || S.phase === "ready" ? 1 : 0)))) }));
       night.appendChild(document.createTextNode(" of " + m.total));
     }
-    atm.textContent = ""; atm.appendChild(document.createTextNode("ATM ")); atm.appendChild(el("b", { text: String(m.atm) }));
-    atm.appendChild(document.createTextNode(m.atm === 1 ? " card" : " cards"));
-    atm.className = "meter" + (m.atm === 0 ? " low" : "");
-    spare.textContent = ""; spare.appendChild(document.createTextNode(m.spare < 0 ? "Over budget by " : "Spare cash "));
-    spare.appendChild(el("b", { text: money(Math.abs(m.spare)) }));
-    spare.className = "meter" + (m.spare < (S.g.specials ? 0 : 10) ? " low" : "");
-    spare.title = "What you get home with if everything still owed is paid exactly.";
+    won.textContent = ""; won.appendChild(document.createTextNode("Won ")); won.appendChild(el("b", { text: String(m.wins) }));
+    lost.textContent = ""; lost.appendChild(document.createTextNode("Lost ")); lost.appendChild(el("b", { text: String(m.lost) }));
   }
 
   function itemLine() {
-    var g = S.g, res = S.res, kids;
-    if (S.phase === "ready" && !g.check) {
-      return el("div", { class: "gc-item idle" }, [el("span", { class: "name pen", text: plural(g.nightLength, "check") + " tonight, " + money(g.checksTotal) + " in all" })]);
+    var g = S.g, res = S.res;
+    if (S.phase === "ready" && !g.check && !res) {
+      return el("div", { class: "gc-item idle" }, [el("span", { class: "name pen", text: plural(g.nightLength, "check") + " tonight. Win as many as you can." })]);
     }
-    var check = g.check || (res && res.check), owed = S.phase === "round" || S.phase === "ready" ? g.owed : res.owedBefore;
-    var again = check.amount !== owed;
-    kids = [el("span", { class: "name pen", text: check.name }), el("span", { class: "dots" })];
-    if (again) {
-      kids.push(el("span", { class: "amt old pen", text: money(check.amount) }));
-      kids.push(el("span", { class: "why pen", text: "still owe" }));
-    }
-    kids.push(el("span", { class: "amt pen", text: money(owed) }));
-    return el("div", { class: "gc-item" }, kids);
+    var check = g.check || (res && res.check);
+    return el("div", { class: "gc-item" }, [el("span", { class: "name pen", text: check.name }), el("span", { class: "dots" }), el("span", { class: "amt pen", text: money(check.amount) })]);
   }
 
   function laneFor(seat) {
@@ -325,15 +320,19 @@
 
   function renderCheck() {
     var g = S.g, check = $("check");
-    var serial = "No. " + ("0" + Math.min(99, S.night)).slice(-2) + ("0" + Math.min(g.nightLength, g.paid.length + (g.check ? 1 : 0))).slice(-2);
+    var serial = "No. " + ("0" + Math.min(99, S.night)).slice(-2) + ("0" + Math.min(g.nightLength, g.done.length + (g.check ? 1 : 0))).slice(-2);
     var top = el("div", { class: "check-top" }, [el("div", { class: "gc-title", text: "Guest check" }), el("div", { class: "gc-serial", text: serial }), itemLine(), stamp()]);
-    var clock = S.settings.clock;
-    var beats = el("div", { class: "beats" }, (clock ? BEAT_NAMES : ORDINALS.slice(0, g.players)).map(function (b) { return el("span", { text: b }); }));
+    var clock = S.settings.clock, shape = clock ? clockShape() : null;
+    var beats = el("div", { class: "beats" }, (clock ? shape.names : ORDINALS.slice(0, g.players)).map(function (b) { return el("span", { text: b }); }));
+    if (clock) beats.style.gridTemplateColumns = shape.edges.map(function (e, i) { return ((e - (i ? shape.edges[i - 1] : 0)) * 100).toFixed(3) + "%"; }).join(" ") + " 1fr";
     var lanes = el("div", { class: "lanes " + (clock ? "clock" : "order"), id: "lanes", style: "--n:" + g.players },
       [el("div", { class: "lane-head" }, [el("div", { class: "lane-name", text: clock ? "" : "Played" }), beats])]);
     for (var s = 1; s < g.players; s++) lanes.appendChild(laneFor(s));
     lanes.appendChild(laneFor(0));
-    if (clock) lanes.appendChild(el("div", { class: "playhead" }));
+    if (clock) {
+      shape.edges.forEach(function (e, i) { lanes.appendChild(el("div", { class: "rule" + (i === shape.edges.length - 1 ? " strong" : ""), style: "--x:" + e.toFixed(4) })); });
+      lanes.appendChild(el("div", { class: "playhead" }));
+    }
     check.className = "check" + (S.phase === "round" ? " playing" : "");
     check.textContent = "";
     check.appendChild(top); check.appendChild(lanes);
@@ -348,7 +347,15 @@
     var res = S.res;
     if (!res || (S.phase !== "result" && S.phase !== "over")) return null;
     if (res.type === "house") return el("span", { class: "stampmark", text: "Free" });
-    return el("span", { class: "stampmark" + (res.covered ? "" : " bad"), text: res.covered ? (res.exact ? "Exact" : "Paid") : "Short" });
+    if (res.how === "passed") return el("span", { class: "stampmark mute", text: "Let go" });
+    return el("span", { class: "stampmark" + (res.covered ? "" : " bad"), text: res.covered ? (res.exact ? "Exact" : "Paid") : "Lost" });
+  }
+
+  /* Who drew the bonus cards, in words. */
+  function bonusText(seats) {
+    var n = {}, order = [];
+    seats.forEach(function (s) { if (!n[s]) { n[s] = 0; order.push(s); } n[s]++; });
+    return order.map(function (s) { return (seats.length > 1 ? (n[s] === seats.length ? "both" : "one") + " for " : "for ") + (s === 0 ? "you" : who(s)); }).join(", ");
   }
 
   /* One line that says where things stand. It lives in the tray with your cash, so it is always on screen. */
@@ -358,21 +365,27 @@
     if (S.phase === "round") {
       if (!g.moved[0]) {
         var botsDone = S.brains.every(function (b) { return g.moved[b.seat]; });
-        return botsDone ? "Everyone else has moved. Your call." : "Pick any number of cards and chip in, or sit out. You get one play a round.";
+        if (botsDone && !g.stacks.length) return "The table is letting this one go. Sit out to keep your cash, or cover it by yourself.";
+        return botsDone ? "Everyone else has played. Your call." : "Pick any number of cards and chip in, or sit out. You get one play, and no second try at this check.";
       }
       return "That was your one play. Waiting on the table.";
     }
     if (S.phase === "counting") return "Counting the pile.";
     if (S.phase === "result") {
-      var drew = res.drew ? res.drew[0] : 0;
-      var tail = drew ? " You drew " + plural(drew, "card") + "." : "";
-      if (res.type === "house") return who(res.seat) + (res.seat === 0 ? " call" : " calls") + " it on the house. Every stack went back." + tail;
-      if (res.covered) return (res.exact ? "Exact change." : "Paid, and " + money(res.tip) + " over that nobody gets back.") + tail;
-      return "Short by " + money(res.short) + ". With the " + money(g.apology) + " apology you now owe " + money(res.newOwed) + "." + tail;
+      var bonus = res.bonusTo && res.bonusTo.length ? (res.bonusTo.length === 2 ? " Two bonus cards: " : " A bonus card ") + bonusText(res.bonusTo) + "." : "";
+      var drew = res.drew && res.drew[0] ? " You drew back up." : "";
+      if (res.type === "house") return who(res.seat) + (res.seat === 0 ? " call" : " calls") + " it on the house. The check is won and every stack went back." + drew;
+      if (res.how === "passed") return "Nobody put anything in. The table let this one go.";
+      if (res.covered) {
+        if (res.evened && res.pile !== res.owedBefore) return "Called even. " + money(res.pile) + " is in the right tens for " + money(res.owedBefore) + ", so it counts as exact." + bonus + drew;
+        if (res.exact) return "Exact change." + bonus + drew;
+        if (res.doubles && !res.tip) return "Paid. The Double took the pile to " + money(res.value) + "." + bonus + drew;
+        if (res.changeUsed) return "Paid, with Loose change covering the last " + money(res.changeUsed) + "." + bonus + drew;
+        return "Paid, " + money(res.tip) + " over." + bonus + drew;
+      }
+      return "Short by " + money(res.short) + ". The check is lost and the pile is gone." + (bonus ? " Still, that close earns" + bonus.replace(/^ A bonus card/, " a bonus card") : "") + drew;
     }
-    if (S.phase === "over") {
-      return g.phase === "won" ? "You made it home with " + money(E.cashLeft(g)) + " between you." : "Washing dishes. Still " + money(g.owed) + " short, with nothing left to pay it.";
-    }
+    if (S.phase === "over") return "You won " + g.wins + " of " + g.nightLength + ". " + E.home(g.wins, g.nightLength) + ".";
     return "";
   }
 
@@ -391,7 +404,7 @@
       else if (!S.pile.length) pile.appendChild(el("span", { class: "sum pen", text: "nobody put anything in" }));
       else {
         pile.appendChild(el("span", { class: "sum pen", text: sumText(res) + "," }));
-        pile.appendChild(el("span", { class: "sum note pen", text: res.covered ? (res.exact ? "on the nose" : money(res.tip) + " over") : money(res.short) + " short" }));
+        pile.appendChild(el("span", { class: "sum note pen", text: res.covered ? (res.evened && res.pile !== res.owedBefore ? "called even" : res.exact ? "on the nose" : res.doubles && !res.tip ? "doubled" : res.changeUsed ? "covered" : money(res.tip) + " over") : money(res.short) + " short" }));
       }
     }
     foot.appendChild(pile);
@@ -399,27 +412,26 @@
     else if (S.phase === "ready" && !g.check) foot.appendChild(primer());
   }
 
-  /* Shown on the check before the first flip: the AIs' habit in three lines. */
+  /* Shown on the check before the first flip: the night and the AIs' habits in four lines. */
   function primer() {
     return el("ul", { class: "primer" }, [
-      el("li", null, [el("b", { text: "How the AIs read a stack: " }), "by when it lands and how thick it is. Big bills go in first: $20s, then $10s, $5s and $1s, a beat for each. Two cards when $10s are due means $20."]),
-      el("li", null, ["A stack too thick to be that means \u201cI\u2019ve got the rest.\u201d A late stack, after a pause, means \u201cthat covers it.\u201d"]),
-      el("li", null, ["They read your stacks the same way, and nothing on the table keeps time. You get one play a round, so make it count."])
+      el("li", null, [el("b", { text: "Tonight: " }), "five checks, and the hand you were dealt is all the cash you get. Each check gets one round. Cover it and it\u2019s won. Come up short and it\u2019s lost, and the pile is gone either way."]),
+      el("li", null, [el("b", { text: "Bonus cards: " }), "land within $1 of a check and the table draws one. Land on it exactly and it draws two."]),
+      el("li", null, [el("b", { text: "The AIs: " }), "if a check costs too much of what the table has left, they all sit out before the first beat. Otherwise big bills go in first, a beat for each kind, and a stack\u2019s thickness is how many."]),
+      el("li", null, ["They read your stacks the same way. A big stack from you straight after the flip can pull them into a check they were about to let go."])
     ]);
   }
 
   function endCard() {
-    var g = S.g, won = g.phase === "won", left = E.cashLeft(g);
-    var stats = [
-      ["Checks paid", g.paid.length + " of " + g.nightLength],
-      ["Exact counts", String(g.exacts)],
-      ["Lost to tips", money(g.tips)],
-      ["Apologies", g.apologies + " (" + money(g.apologies * g.apology) + ")"]
-    ];
-    if (won) stats.unshift(["Cash left", money(left)]);
+    var g = S.g;
+    var how = { exact: "on the nose", paid: "paid", free: "on the house", short: "came up short", passed: "let go" };
+    var stats = [["Exact counts", String(g.exacts)], ["Bonus cards", String(g.bonusCards)], ["Paid over", money(g.tips)], ["Lost in short piles", money(g.wasted)]];
     return el("div", { class: "endcard", "aria-live": "polite" }, [
-      el("h2", { text: won ? "You made it home" : "Washing dishes" }),
-      el("div", { class: "home pen", text: won ? E.ladder(left) + ", with " + money(left) + " between you" : "still " + money(g.owed) + " short on " + (g.check ? g.check.name : "the last check") + ", and nothing left" }),
+      el("h2", { text: "You won " + g.wins + " of " + g.nightLength }),
+      el("div", { class: "home pen", text: E.home(g.wins, g.nightLength) }),
+      el("ol", { class: "tally" }, g.done.map(function (c) {
+        return el("li", { class: c.won ? "won" : "lost" }, [el("b", { text: c.won ? "Won" : "Lost" }), " " + c.name + " " + money(c.amount) + ", " + how[c.how]]);
+      })),
       el("ul", null, stats.map(function (s) { return el("li", null, [s[0] + " ", el("b", { text: s[1] })]); }))
     ]);
   }
@@ -463,12 +475,9 @@
 
   function emptyHandNote() {
     var onTable = S.moves.some(function (m) { return m.seat === 0 && !m.out && !m.house; });
-    if ((S.phase === "round" || S.phase === "counting") && onTable) {
-      var atm = S.meters ? S.meters.atm : S.g.deck.length;
-      return "Everything you had is on the table." + (atm ? " You draw back up after the count." : "");
-    }
+    if ((S.phase === "round" || S.phase === "counting") && onTable) return "Everything you had is on the table.";
     if (S.phase === "over") return "Nothing left in your hand.";
-    return "You're out of cash and the ATM is empty. You sit out the rest of the night.";
+    return "You're out of cards. You sit out until a bonus card comes your way.";
   }
 
   function renderYou() {
@@ -484,7 +493,7 @@
     } else if (S.phase === "ready") {
       actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: flip, text: g.check ? "Flip the check again" : "Flip the first check" }));
     } else if (S.phase === "result") {
-      actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: flip, text: g.check ? "Go again for " + money(g.owed) : "Flip the next check" }));
+      actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: flip, text: "Flip the next check" }));
     } else if (S.phase === "over") {
       actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: function () { S.night++; newNight(); }, text: "Deal another night" }));
     } else {
@@ -508,18 +517,19 @@
   /* ---------- settings and sheets ---------- */
   function syncControls() {
     var s = S.settings;
-    ["sync", "tempo", "players", "apology"].forEach(function (name) {
+    ["sync", "tempo", "players"].forEach(function (name) {
       var r = document.querySelector('input[name="' + name + '"][value="' + s[name] + '"]');
       if (r) r.checked = true;
     });
-    ["clock", "reveal", "peek", "specials"].forEach(function (name) { $("set-" + name).checked = !!s[name]; });
+    ["clock", "reveal", "peek", "specials", "refill"].forEach(function (name) { $("set-" + name).checked = !!s[name]; });
     var W = B.windows(TEMPO[s.tempo] || 1.15, s.sync), secs = function (x) { return (Math.round(x * 10) / 10) + " seconds"; };
+    $("hand-note").textContent = "Hands start at " + [2, 3, 4, 5, 6].map(function (n) { return E.HAND_SIZE[n] + (n === 2 ? " cards for two players" : " for " + ["", "", "", "three", "four", "five", "six"][n]); }).join(", ") + ".";
     $("tempo-note").textContent = "At the " + s.tempo + " tempo, that is about " + secs(W.lead) + " to read the check and then about " + secs(W.beat) + " for each kind of bill.";
     $("sync-help").textContent = SYNC_HELP[s.sync];
     $("sync-note").textContent = "Right now they're set to " + s.sync + ". " + SYNC_HELP[s.sync];
     var rec = S.record;
-    $("record-line").textContent = rec.nights ? "On this device: " + plural(rec.nights, "night") + ", " + rec.wins + " made it home" + (rec.best ? ", best finish " + money(rec.best) + " left." : ".") : "";
-    var changed = S.g && (S.g.players !== s.players || S.g.apology !== s.apology || S.g.specials !== s.specials);
+    $("record-line").textContent = rec.nights ? "On this device: " + plural(rec.nights, "night") + ", " + rec.won + " of " + rec.of + " checks won, best night " + rec.best + "." : "";
+    var changed = S.g && (S.g.players !== s.players || S.g.specials !== s.specials || S.g.refill !== s.refill);
     $("btn-new").textContent = changed ? "Deal a new night with these" : "Deal a new night";
   }
   function setSetting(name, value) {
@@ -558,12 +568,12 @@
         r.addEventListener("change", function () { if (r.checked) setSetting(name, r.value); });
       });
     });
-    ["players", "apology"].forEach(function (name) {
+    ["players"].forEach(function (name) {
       Array.prototype.forEach.call(document.querySelectorAll('input[name="' + name + '"]'), function (r) {
         r.addEventListener("change", function () { if (r.checked) setSetting(name, +r.value); });
       });
     });
-    ["clock", "reveal", "peek", "specials"].forEach(function (name) {
+    ["clock", "reveal", "peek", "specials", "refill"].forEach(function (name) {
       $("set-" + name).addEventListener("change", function () { setSetting(name, $("set-" + name).checked); });
     });
     $("btn-new").addEventListener("click", function () {
@@ -597,19 +607,23 @@
   function start(data) {
     data = data || {};
     var stored = load(LS_SETTINGS) || {}, k;
+    [stored, data.settings].forEach(function (old) {          // saved by an older build: let the new defaults through
+      if (old && old.v !== SETTINGS_V) RESET_ON_UPGRADE.forEach(function (key) { delete old[key]; });
+    });
     S.settings = {};
     for (k in DEFAULTS) S.settings[k] = (data.settings && k in data.settings) ? data.settings[k] : (k in stored ? stored[k] : DEFAULTS[k]);
+    S.settings.v = SETTINGS_V;
     if (!TEMPO[S.settings.tempo]) S.settings.tempo = DEFAULTS.tempo;
     if (!B.SYNC[S.settings.sync]) S.settings.sync = DEFAULTS.sync;
-    S.record = data.record || load(LS_RECORD) || S.record;
+    S.record = (data.record && "of" in data.record ? data.record : null) || load(LS_RECORD) || S.record;
     wire();
-    if (data.g && data.g.v === 2 && data.g.hands) {
+    if (data.g && data.g.v === 4 && data.g.hands) {
       S.g = data.g; S.night = data.night || 1; S.log = data.log || [];
       if (S.g.phase === "round") E.abortRound(S.g);
       S.res = S.g.last; S.pile = S.res && S.res.cards ? sortedForShow(S.res.cards) : []; S.shown = S.pile.length;
-      S.phase = S.g.phase === "ready" ? "ready" : (S.g.phase === "result" && S.res) ? "result" : (S.g.phase === "won" || S.g.phase === "lost") ? "over" : "ready";
+      S.phase = S.g.phase === "over" ? "over" : (S.g.phase === "result" && S.res) ? "result" : "ready";
       if (S.phase === "ready" && S.g.phase === "result") S.g.phase = "ready";
-      S.W = B.windows(TEMPO[S.settings.tempo], S.settings.sync);
+      S.W = null;
       syncControls(); render();
     } else { syncControls(); newNight(); }
     var hot = window.claude && window.claude.hot;

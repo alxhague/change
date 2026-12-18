@@ -16,7 +16,7 @@
   --pen: #1d3fa8;            /* ballpoint blue: everything written by hand, and your actions */
   --stamp: #cf2138;          /* red numbering and stamps */
   --marker: #fff2a0;         /* highlighter on your line */
-  --cash-1: #ffffff; --cash-5: #d3ebd7; --cash-10: #8ccfa6; --cash-20: #1f6b4a;
+  --cash-1: #ffffff; --cash-5: #d3ebd7; --cash-10: #8ccfa6; --cash-20: #1f6b4a; --cash-50: #0b2a20;
   --font-display: "Big Shoulders Display", "Arial Narrow", "Helvetica Neue", Impact, sans-serif;
   --font-body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
   --font-hand: "Reenie Beanie", "Bradley Hand", "Segoe Print", cursive;
@@ -90,10 +90,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lanes.order .beats { grid-template-columns: repeat(var(--n, 4), 1fr); }
 .lanes.order .beats span { text-align: center; padding-left: 0; }
 .lanes.order .lane-track { background: repeating-linear-gradient(90deg, transparent 0, transparent calc(100% / var(--n, 4) - 1px), rgba(46, 138, 98, .32) calc(100% / var(--n, 4) - 1px), rgba(46, 138, 98, .32) calc(100% / var(--n, 4))); }
-/* the study aid: a column for each kind of bill, and a marker that moves with the AIs' clock */
-.lanes.clock .beats { grid-template-columns: 30.5% 16.5% 16.5% 16.5% 19.5%; }
+/* the study aid: a column for each kind of bill in this round, and a marker that moves with the AIs' clock.
+   app.js sets the column widths and places a .rule at each boundary. */
 .lanes.clock .beats span.now { background: var(--rule); color: var(--check); }
-.lanes.clock .lane-track { background: linear-gradient(90deg, transparent calc(30.5% - 1px), rgba(46, 138, 98, .5) 0 30.5%, transparent 0 calc(47% - 1px), rgba(46, 138, 98, .5) 0 47%, transparent 0 calc(63.5% - 1px), rgba(46, 138, 98, .5) 0 63.5%, transparent 0 calc(80% - 1px), rgba(46, 138, 98, .9) 0 80%, transparent 0); }
+.rule { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(46, 138, 98, .5); pointer-events: none;
+  left: calc(var(--namew) + (100% - var(--namew)) * var(--x, 0)); }
+.rule.strong { background: rgba(46, 138, 98, .9); }
 .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--pen); opacity: 0; pointer-events: none;
   left: calc(var(--namew) + (100% - var(--namew)) * var(--x, 0)); }
 .playing .playhead { opacity: .55; }
@@ -117,6 +119,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .c5 { background: var(--cash-5); color: #174f38; }
 .c10 { background: var(--cash-10); color: #0f3d2a; }
 .c20 { background: var(--cash-20); color: #f1fbf3; }
+.c50 { background: var(--cash-50); color: var(--marker); }       /* the big bill: nearly black, numbered in highlighter */
 .sp { background: #fff; color: var(--stamp); border-color: var(--stamp) !important; }
 .sp.lint { color: #6c6c6c; border-color: #9a9a9a !important; background: #efefef; }
 
@@ -129,6 +132,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pile .sum.note { font-size: 30px; margin-left: 6px; opacity: .85; }
 .stampmark { position: absolute; right: 150px; top: -2px; font: 900 30px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; color: var(--rule); border: 4px solid currentColor; border-radius: 5px; padding: 5px 10px 3px; transform: rotate(-7deg); opacity: .88; animation: thump .2s ease-out; white-space: nowrap; pointer-events: none; }
 .stampmark.bad { color: var(--stamp); }
+.stampmark.mute { color: #6b7a72; }
 @keyframes thump { from { transform: rotate(-7deg) scale(1.6); opacity: 0; } to { transform: rotate(-7deg); opacity: .88; } }
 .primer { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; max-width: 70ch; }
 .primer b { font-weight: 600; }
@@ -136,6 +140,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .endcard h2 { margin: 0; font: 900 40px/1 var(--font-display); text-transform: uppercase; }
 .endcard .home { font-size: 40px; }
 .endcard ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 22px; }
+.endcard .tally { margin: 2px 0 4px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 2px 22px; }
+.endcard .tally b { display: inline-block; min-width: 38px; }
+.endcard .tally .won b { color: var(--rule); } .endcard .tally .lost b { color: var(--stamp); }
 .endcard li b { font: 900 20px/1 var(--font-display); }
 
 /* ---- your cash: a tray that stays at the bottom of the window, so your cards never scroll out of reach ---- */

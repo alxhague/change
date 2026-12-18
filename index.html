@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Keep the Change prototype</title>
-<meta name="claude:search" content="A playable prototype of Keep the Change, a silent cooperative card game about splitting a restaurant check, played in real time. You take one seat beside up to five AI players; each round everyone gets one play, a face-down stack of cash or sitting out, and then the pile is counted against the check. The table is drawn as a pale green diner guest check on a pink tabletop, with a line per player and your cash in a tray below.">
+<meta name="claude:search" content="A playable prototype of Keep the Change, a silent cooperative card game about splitting restaurant checks, played in real time. You take one seat beside up to five AI players; a night is five checks, and for each one everyone gets a single play, a face-down stack of cash or sitting out, before the pile is counted. The table is drawn as a pale green diner guest check on a pink tabletop, with a line per player and your cash in a tray below.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23f2b5c4'/%3E%3Crect x='8' y='5' width='16' height='22' fill='%23eaf3e4'/%3E%3Cpath d='M11 11h10M11 15h10M11 19h6' stroke='%232e8a62' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -14,9 +14,9 @@
   <header class="bar">
     <h1>Keep the Change</h1>
     <div class="meters" id="meters">
-      <span class="meter" id="m-night">Check <b>1</b> of 10</span>
-      <span class="meter" id="m-atm">ATM <b>48</b> cards</span>
-      <span class="meter" id="m-spare">Spare cash <b>$75</b></span>
+      <span class="meter" id="m-night">Check <b>1</b> of 5</span>
+      <span class="meter" id="m-won">Won <b>0</b></span>
+      <span class="meter" id="m-lost">Lost <b>0</b></span>
     </div>
     <claude-header class="bar-actions">
       <button class="ghost" id="btn-rules" type="button">How to play</button>
@@ -46,24 +46,24 @@
 
 <aside class="sheet" id="sheet-rules" hidden aria-label="How to play">
   <div class="sheet-head"><h2>How to play</h2><button class="ghost close" type="button" data-close>Close</button></div>
-  <p>You and the AIs share one shuffled deck of cash: $400 in $20s, $10s, $5s and $1s. Nobody knows who holds what. Pay every check before the cash runs out.</p>
+  <p>You and the AIs share one shuffled deck: $600 in $50s, $20s, $10s, $5s and $1s, with eleven special cards mixed in. Everyone is dealt a hand, and nobody knows who holds what. A night is five checks. Win as many as you can.</p>
   <ol>
-    <li>Flip a check. The whole table owes it together.</li>
-    <li>In silence, each player gets one play: slide in a face-down stack of any size, or sit out. After that you are done until the count.</li>
+    <li>Flip a check. The whole table is paying it together.</li>
+    <li>In silence, each player gets one play: slide in a face-down stack of any size, or sit out. There is no second try.</li>
     <li>When everyone has played or sat out, the pile is shuffled and counted.</li>
-    <li>Covered means paid, and anything over is gone. Short means you owe the difference plus an apology, and you go again.</li>
-    <li>After every count, everyone draws back up from the ATM.</li>
-    <li>Pay the last check and you win. Your score is the cash left in hands and in the ATM.</li>
+    <li>If the pile covers the check, the check is won. If it comes up short, the check is lost. The pile is gone either way.</li>
+    <li>Hands do not refill. The cash you were dealt has to last the night.</li>
+    <li>A pile that lands within $1 of the check, over or under, earns the table a bonus card. A pile that lands on it exactly earns two. Bonus cards go to whoever holds the fewest.</li>
   </ol>
 
-  <h3>How the AIs talk</h3>
-  <p>They see what you see: who has played, in what order, and how thick each stack is. They share one habit, and they read your stacks by it too. Nothing on the table keeps time, so you keep it by feel.</p>
+  <h3>How the others play</h3>
+  <p>They see what you see: who has played, in what order, and how thick each stack is. Nothing on the table keeps time, so you keep it by feel.</p>
   <ul>
-    <li>Big bills go in first. After a moment to read the check, the table works down from $20s to $10s to $5s to $1s, a beat for each.</li>
-    <li>A stack is one kind of bill: the kind that is due when it lands. Two cards when $10s are due means $20.</li>
-    <li>A stack too thick to be that means "I've got the rest."</li>
-    <li>After the $1s comes a pause. Then whoever can round up for the least goes first, and a stack that late means "that covers it."</li>
-    <li>If you haven't played by then, they wait a few seconds for you before rounding up.</li>
+    <li><b>Is this check worth it?</b> They size up every check the same way. If it would take much more than an even share of the cash the table probably has left, they let it go, and all sit out before the first beat. They always go for the last check of the night.</li>
+    <li><b>You can change their minds.</b> A stack from you straight after the flip, big enough to bring the rest within reach, pulls them in.</li>
+    <li><b>Big bills go in first.</b> After a moment to read the check, the table starts with the biggest bill that fits it and works down to $1s, a beat for each. A $34 check starts with $20s, a $58 check with $50s, and a $9 check with $5s.</li>
+    <li><b>A stack is one kind of bill:</b> the kind that is due when it lands. Two cards when $10s are due means $20. A stack too thick to be that means "I've got the rest."</li>
+    <li><b>Last call.</b> After the $1s comes a pause. Then whoever can finish the check for the least goes first, and a stack that late means "that covers it." Nobody throws money at a pile that will still be short. If you haven't played by then, they wait a few seconds for you.</li>
   </ul>
   <p id="tempo-note"></p>
   <p id="sync-note"></p>
@@ -72,16 +72,17 @@
   <ul id="persona-list"></ul>
 
   <h3>Special cards</h3>
-  <p>Off until you turn them on in table settings. They add two checks to the night.</p>
+  <p>Eleven of them are shuffled into the cash. You can take them out in table settings.</p>
   <table class="special-table">
-    <tr><th>Double</th><td>The cash in the pile counts twice. Slide it in with your stack.</td></tr>
-    <tr><th>Loose change</th><td>Covers a shortfall of up to $5. Worth nothing if the pile isn't short.</td></tr>
-    <tr><th>Pocket lint</th><td>Worth nothing. Chipping it in is the only way to get rid of it.</td></tr>
-    <tr><th>On the house</th><td>Pick it alone and play it as your move. The check is free and every stack goes back.</td></tr>
+    <tr><th>Double</th><td>The cash in the pile counts twice. Slide it in with your stack, or by itself. There are two.</td></tr>
+    <tr><th>Loose change</th><td>Covers a shortfall of up to $5. Worth nothing if the pile isn't short, and bonus cards still go by the pile itself. There are three.</td></tr>
+    <tr><th>Call it even</th><td>If the pile lands in the same tens as the check, it counts as an exact match whatever the ones: $50 to $59 all pay a $58 check, and draw the two bonus cards. Anywhere else it does nothing. There are two.</td></tr>
+    <tr><th>Pocket lint</th><td>Worth nothing. It only makes a stack look thicker than it is. There are three.</td></tr>
+    <tr><th>On the house</th><td>Pick it alone and play it as your one play. The check is won for free and every stack goes back. There is one.</td></tr>
   </table>
 
   <h3>Keys</h3>
-  <p><kbd>1</kbd> to <kbd>7</kbd> pick cards. <kbd>Enter</kbd> chips in. <kbd>S</kbd> sits out. <kbd>Space</kbd> flips the next check.</p>
+  <p><kbd>1</kbd> to <kbd>9</kbd> pick cards. <kbd>Enter</kbd> chips in. <kbd>S</kbd> sits out. <kbd>Space</kbd> flips the next check.</p>
 </aside>
 
 <aside class="sheet" id="sheet-settings" hidden aria-label="Table settings">
@@ -122,15 +123,9 @@
       <label><input type="radio" name="players" id="players-6" value="6"><span>6</span></label>
     </div>
   </fieldset>
-  <fieldset class="field">
-    <legend>Apology for coming up short</legend>
-    <div class="seg" id="set-apology">
-      <label><input type="radio" name="apology" id="apology-3" value="3"><span>$3</span></label>
-      <label><input type="radio" name="apology" id="apology-5" value="5"><span>$5</span></label>
-      <label><input type="radio" name="apology" id="apology-10" value="10"><span>$10</span></label>
-    </div>
-  </fieldset>
-  <label class="tick"><input type="checkbox" id="set-specials"><span><span class="lab">Special cards</span><br><span class="note">Nine cards in the deck and two more checks.</span></span></label>
+  <p class="note" id="hand-note"></p>
+  <label class="tick"><input type="checkbox" id="set-specials"><span><span class="lab">Special cards</span><br><span class="note">Two Doubles, three Loose change, two Call it even, three Pocket lint and one On the house, shuffled into the cash.</span></span></label>
+  <label class="tick"><input type="checkbox" id="set-refill"><span><span class="lab">Refill hands after every check</span><br><span class="note">Everyone draws back up to a full hand. Off in the game as designed: with refills, overpaying costs you nothing.</span></span></label>
   <div><button class="btn primary" id="btn-new" type="button">Deal a new night</button></div>
   <p class="note" id="record-line"></p>
 </aside>
