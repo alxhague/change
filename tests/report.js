@@ -1,5 +1,5 @@
-// Every figure the README quotes, in one place: the win table, smaller and bigger hands, Call it even on and off,
-// and how big the hands get. Usage: node tests/report.js [nights]
+// Every figure the README quotes about the AI tables, in one place: the win table, smaller and bigger hands,
+// Call it even on and off, and how big the hands get. Usage: node tests/report.js [nights]
 const { run, rng } = require('./headless.js');
 const E = globalThis.KTC.engine, B = globalThis.KTC.bots;
 const nights = +process.argv[2] || 1000;
@@ -52,13 +52,13 @@ console.log('--- messy time ---');
 for (const players of [2, 3, 4, 5, 6]) console.log(run({ players, sync: 'messy' }, nights));
 console.log('--- loose, no special cards ---');
 for (const players of [2, 3, 4, 5, 6]) console.log(run({ players, sync: 'loose', specials: false }, nights));
-console.log('--- loose, hands one card smaller (8, 5, 4, 3, 3) ---');
-const small = { 2: 8, 3: 5, 4: 4, 5: 3, 6: 3 };
+const sizes = [2, 3, 4, 5, 6], small = {}, big = {};
+sizes.forEach(n => { small[n] = E.HAND_SIZE[n] - 1; big[n] = E.HAND_SIZE[n] + 1; });
+console.log(`--- loose, hands one card smaller (${sizes.map(n => small[n]).join(', ')}) ---`);
 for (const players of [2, 3, 4, 5, 6]) console.log(run({ players, sync: 'loose', hand: small[players] }, nights));
 console.log('--- near-perfect time, four players, four-card hands ---');
 console.log(run({ players: 4, sync: 'tight', hand: 4 }, nights));
-console.log('--- loose, hands one card bigger (10, 7, 6, 5, 5) ---');
-const big = { 2: 10, 3: 7, 4: 6, 5: 5, 6: 5 };
+console.log(`--- loose, hands one card bigger (${sizes.map(n => big[n]).join(', ')}) ---`);
 for (const players of [2, 4, 6]) console.log(run({ players, sync: 'loose', hand: big[players] }, nights));
 console.log('--- Call it even: none against two copies (loose) ---');
 for (const n of [0, 2]) { setEven(n); for (const players of [2, 4, 6]) console.log(`  x${n}  ` + run({ players, sync: 'loose' }, nights)); }

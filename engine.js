@@ -2,23 +2,28 @@
    Pure state and rules, no DOM and no clock. Everything in a game object is plain JSON,
    so a game can be saved and restored. Used by the page and by the headless tests.
 
-   The night: a handful of checks, one round each. Everyone gets one play per round. Cover the
-   check and it is won; come up short and it is lost. The pile is gone either way. Hands do not
-   refill. Landing within a dollar of the check earns every player a bonus card, and landing on it
-   exactly earns every player two. The score is the number of checks won. */
+   The night: five checks, one round each: two small, two medium and one large, in an order nobody
+   knows. Everyone gets one play per round. Cover the check and it is won; come up short and it is
+   lost. The pile is gone either way. Hands do not refill. Landing within a dollar of the check
+   earns every player a bonus card, and landing on it exactly earns every player two. The score is
+   the number of checks won.
+
+   The checks are priced so that the cards a table is dealt can nearly always pay all five, if the
+   table splits them well. tests/deals.js measures that. */
 (function (root) {
   "use strict";
 
   var CASH_COUNTS = [[50, 4], [20, 6], [10, 14], [5, 23], [1, 25]];   // 72 cards, $600
   var SPECIAL_COUNTS = [["double", 2], ["change", 3], ["lint", 3], ["even", 2], ["house", 1]];
-  /* The check deck. A night deals a few of these at random. */
+  /* The check deck: name, amount, price band. Band 1 is marked $, band 2 $$, band 3 $$$. */
   var CHECKS = [
-    ["Coffee", 9], ["Bagels", 13], ["Tacos", 21], ["Movie tickets", 26], ["Late-night diner", 28],
-    ["Bowling", 30], ["Brunch", 34], ["Karaoke", 37], ["Concert tickets", 41], ["Sushi", 45],
-    ["Birthday dinner", 52], ["Tasting menu", 58], ["Bar tab", 88], ["Steakhouse", 112]
+    ["Coffee", 6, 1], ["Bagels", 8, 1], ["Tacos", 9, 1], ["Movie tickets", 11, 1], ["Late-night diner", 13, 1],
+    ["Bowling", 16, 2], ["Brunch", 19, 2], ["Karaoke", 22, 2], ["Concert tickets", 25, 2], ["Sushi", 28, 2],
+    ["Birthday dinner", 34, 3], ["Tasting menu", 39, 3], ["Bar tab", 45, 3], ["Steakhouse", 52, 3]
   ];
+  var NIGHT_MIX = [2, 2, 1];                                           // a night: this many checks from each band, $83 to $129 in all
   var NIGHT = 5;                                                       // checks in a night
-  var HAND_SIZE = { 2: 9, 3: 6, 4: 5, 5: 4, 6: 4 };                    // about twenty cards on the table, whatever its size
+  var HAND_SIZE = { 2: 10, 3: 7, 4: 5, 5: 4, 6: 4 };                   // twenty cards or a few more on the table, whatever its size
   /* How you get home, by the share of the night's checks you won. */
   var HOME = [[1, "Car service"], [0.8, "Split a cab"], [0.6, "Night bus"], [0.4, "Walked home"], [0, "Washing dishes"]];
 
@@ -42,7 +47,7 @@
     opts = opts || {};
     var n = Math.max(2, Math.min(6, opts.players || 4));
     var g = {
-      v: 4,
+      v: 5,
       players: n,
       handSize: opts.handSize || HAND_SIZE[n],
       specials: !!opts.specials,
@@ -66,10 +71,22 @@
     g.cards = g.deck.length;
     shuffle(g, g.deck);
 
-    var checks = shuffle(g, CHECKS.map(function (c) { return { name: c[0], amount: c[1] }; }));
-    g.nightLength = Math.max(1, Math.min(checks.length, opts.checks || NIGHT));
-    g.queue = checks.slice(0, g.nightLength);
-    g.rest = checks.slice(g.nightLength);          // not in tonight's night; nobody knows which these are
+    /* Tonight's checks: so many from each band, then shuffled so nobody knows the order.
+       opts.checks, a dial for the tests, deals that many at random from the whole deck instead. */
+    var checks = shuffle(g, CHECKS.map(function (c) { return { name: c[0], amount: c[1], band: c[2] || 0 }; }));
+    if (opts.checks) {
+      g.queue = checks.slice(0, Math.max(1, Math.min(checks.length, opts.checks)));
+      g.rest = checks.slice(g.queue.length);
+    } else {
+      var need = NIGHT_MIX.slice();
+      g.queue = []; g.rest = [];
+      for (i = 0; i < checks.length; i++) {
+        var band = checks[i].band;
+        if (band && need[band - 1] > 0) { need[band - 1]--; g.queue.push(checks[i]); } else g.rest.push(checks[i]);
+      }
+      shuffle(g, g.queue);
+    }
+    g.nightLength = g.queue.length;                // g.rest is back in the box; nobody knows which checks those are
 
     for (i = 0; i < n; i++) { g.hands.push([]); g.moved.push(false); }
     topUp(g);
@@ -154,7 +171,7 @@
   }
 
   function finish(g, res) {
-    g.done.push({ name: g.check.name, amount: g.check.amount, won: res.covered, how: res.how, diff: res.diff, bonus: res.bonus });
+    g.done.push({ name: g.check.name, amount: g.check.amount, band: g.check.band || 0, won: res.covered, how: res.how, diff: res.diff, bonus: res.bonus });
     g.check = null; g.owed = 0;
     g.last = res;
     g.phase = g.queue.length ? "result" : "over";
@@ -284,7 +301,7 @@
 
   root.KTC = root.KTC || {};
   root.KTC.engine = {
-    CASH_COUNTS: CASH_COUNTS, SPECIAL_COUNTS: SPECIAL_COUNTS, CHECKS: CHECKS, NIGHT: NIGHT, HAND_SIZE: HAND_SIZE, HOME: HOME,
+    CASH_COUNTS: CASH_COUNTS, SPECIAL_COUNTS: SPECIAL_COUNTS, CHECKS: CHECKS, NIGHT: NIGHT, NIGHT_MIX: NIGHT_MIX, HAND_SIZE: HAND_SIZE, HOME: HOME,
     newGame: newGame, startRound: startRound, abortRound: abortRound, chipIn: chipIn, sitOut: sitOut, playHouse: playHouse,
     everyoneMoved: everyoneMoved, count: count, topUp: topUp, sortHand: sortHand,
     cashIn: cashIn, countKind: countKind, cashInHands: cashInHands, cardsInHands: cardsInHands, unseenAverage: unseenAverage,

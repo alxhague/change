@@ -14,6 +14,7 @@
     messy: "Timing is all over the place, and padded stacks are common. Expect to lose a check or two to it."
   };
   var ORDINALS = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
+  var BAND = ["", "$", "$$", "$$$"], BAND_NAME = ["", "small", "medium", "large"];     // a check's price band, as printed on it
   var PIPS = 7;              // a hand bigger than this is shown as a number: bonus cards can make hands large
   var SPECIAL = {
     double: { mini: "\u00d72", what: "Double", edge: "Double", small: "pile counts twice" },
@@ -22,7 +23,7 @@
     even: { mini: "\u2248", what: "Call it even", edge: "Even", small: "right tens is exact" },
     house: { mini: "free", what: "On the house", edge: "House", small: "play it alone" }
   };
-  var LS_SETTINGS = "ktc.settings.v1", LS_RECORD = "ktc.record.v2";
+  var LS_SETTINGS = "ktc.settings.v1", LS_RECORD = "ktc.record.v3";
 
   var S = {
     settings: null, g: null, night: 1,
@@ -268,7 +269,17 @@
   /* ---------- rendering ---------- */
   function metersNow() {
     var g = S.g;
-    return { done: g.done.length, current: !!g.check, total: g.nightLength, wins: g.wins, lost: g.done.length - g.wins };
+    return { done: g.done.length, current: !!g.check, total: g.nightLength, wins: g.wins, lost: g.done.length - g.wins, tab: tabNow() };
+  }
+  /* Tonight's checks by price band. Everyone knows the mix, and nobody knows the order, so the marks are
+     shown small to large: crossed off once counted, filled in for the check on the table. */
+  function tabNow() {
+    var g = S.g, marks = [];
+    g.done.forEach(function (c) { marks.push({ band: c.band || 0, state: 0 }); });
+    if (g.check) marks.push({ band: g.check.band || 0, state: 1 });
+    g.queue.forEach(function (c) { marks.push({ band: c.band || 0, state: 2 }); });
+    if (marks.some(function (m) { return !m.band; })) return null;        // a night dealt without bands has no tab to show
+    return marks.sort(function (a, b) { return (a.band - b.band) || (a.state - b.state); });
   }
   function renderBar() {
     var m = S.meters || metersNow(), night = $("m-night"), won = $("m-won"), lost = $("m-lost");
@@ -281,6 +292,18 @@
     }
     won.textContent = ""; won.appendChild(document.createTextNode("Won ")); won.appendChild(el("b", { text: String(m.wins) }));
     lost.textContent = ""; lost.appendChild(document.createTextNode("Lost ")); lost.appendChild(el("b", { text: String(m.lost) }));
+    var tab = $("m-tab");
+    if (!tab) return;
+    tab.textContent = ""; tab.hidden = !m.tab;
+    if (!m.tab) return;
+    var left = [0, 0, 0, 0];
+    m.tab.forEach(function (k) {
+      if (k.state === 2) left[k.band]++;
+      tab.appendChild(el("i", { class: "tab-mark" + (k.state === 0 ? " done" : k.state === 1 ? " now" : ""), text: BAND[k.band] }));
+    });
+    var words = [1, 2, 3].filter(function (b) { return left[b]; }).map(function (b) { return left[b] + " " + BAND_NAME[b]; });
+    tab.setAttribute("aria-label", "Tonight\u2019s checks, small to large. Still to come: " + (words.length ? words.join(", ") : "none") + ".");
+    tab.title = "Tonight\u2019s checks. Still to come: " + (words.length ? words.join(", ") : "none");
   }
 
   function itemLine() {
@@ -289,7 +312,10 @@
       return el("div", { class: "gc-item idle" }, [el("span", { class: "name pen", text: plural(g.nightLength, "check") + " tonight. Win as many as you can." })]);
     }
     var check = g.check || (res && res.check);
-    return el("div", { class: "gc-item" }, [el("span", { class: "name pen", text: check.name }), el("span", { class: "dots" }), el("span", { class: "amt pen", text: money(check.amount) })]);
+    var line = [el("span", { class: "name pen", text: check.name })];
+    if (check.band) line.push(el("span", { class: "band", text: BAND[check.band], title: "A " + BAND_NAME[check.band] + " check", role: "img", "aria-label": "a " + BAND_NAME[check.band] + " check" }));
+    line.push(el("span", { class: "dots" })); line.push(el("span", { class: "amt pen", text: money(check.amount) }));
+    return el("div", { class: "gc-item" }, line);
   }
 
   function laneFor(seat) {
@@ -410,8 +436,8 @@
   /* Shown on the check before the first flip: the night and the AIs' habits in four lines. */
   function primer() {
     return el("ul", { class: "primer" }, [
-      el("li", null, [el("b", { text: "Tonight: " }), "five checks, one round each, and hands never refill. Cover a check and it\u2019s won. Come up short and it\u2019s lost, and the pile is gone either way."]),
-      el("li", null, [el("b", { text: "Bonus cards: " }), "the only new cash. Land within $1 of a check and everyone draws a card. Land on it exactly and everyone draws two."]),
+      el("li", null, [el("b", { text: "Tonight: " }), "five checks, one round each: two $, two $$ and one $$$, in an order nobody knows. Cover a check and it\u2019s won. Come up short and it\u2019s lost, and the pile is gone either way. The cash on the table can nearly always pay for all five."]),
+      el("li", null, [el("b", { text: "Bonus cards: " }), "hands never refill, so these are the only new cash. Land within $1 of a check and everyone draws a card. Land on it exactly and everyone draws two."]),
       el("li", null, [el("b", { text: "The AIs: " }), "if a check costs too much of what the table has left, they all sit out before the first beat. Otherwise big bills go in first, a beat for each kind, and a stack\u2019s thickness is how many."]),
       el("li", null, ["They read your stacks the same way. A big stack from you straight after the flip can pull them into a check they were about to let go."])
     ]);
@@ -652,7 +678,7 @@
     if (!B.SYNC[S.settings.sync]) S.settings.sync = DEFAULTS.sync;
     S.record = (data.record && "of" in data.record ? data.record : null) || load(LS_RECORD) || S.record;
     wire();
-    if (data.g && data.g.v === 4 && data.g.hands) {
+    if (data.g && data.g.v === 5 && data.g.hands) {
       S.g = data.g; S.night = data.night || 1; S.log = data.log || [];
       if (S.g.phase === "round") E.abortRound(S.g);
       S.res = S.g.last; S.pile = S.res && S.res.cards ? sortedForShow(S.res.cards) : []; S.shown = S.pile.length;
