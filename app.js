@@ -14,12 +14,13 @@
     messy: "Timing is all over the place, and padded stacks are common. Expect to lose a check or two to it."
   };
   var ORDINALS = ["1st", "2nd", "3rd", "4th", "5th", "6th"];
+  var PIPS = 7;              // a hand bigger than this is shown as a number: bonus cards can make hands large
   var SPECIAL = {
-    double: { mini: "\u00d72", what: "Double", small: "pile counts twice" },
-    change: { mini: "\u22645", what: "Loose change", small: "covers up to $5 short" },
-    lint: { mini: "lint", what: "Pocket lint", small: "worth nothing" },
-    even: { mini: "\u2248", what: "Call it even", small: "right tens is exact" },
-    house: { mini: "free", what: "On the house", small: "play it alone" }
+    double: { mini: "\u00d72", what: "Double", edge: "Double", small: "pile counts twice" },
+    change: { mini: "\u22645", what: "Loose change", edge: "Change", small: "covers up to $5 short" },
+    lint: { mini: "lint", what: "Pocket lint", edge: "", small: "worth nothing" },
+    even: { mini: "\u2248", what: "Call it even", edge: "Even", small: "right tens is exact" },
+    house: { mini: "free", what: "On the house", edge: "House", small: "play it alone" }
   };
   var LS_SETTINGS = "ktc.settings.v1", LS_RECORD = "ktc.record.v2";
 
@@ -260,7 +261,7 @@
     var end = res.how === "passed" ? "Nobody put anything in. Let go."
       : res.covered ? "Pile " + sumText(res) + (res.evened && res.pile !== res.owedBefore ? ". Called even." : res.exact ? ". Exact." : ". Won, " + money(res.tip) + " over.")
       : "Pile " + sumText(res) + ". Short by " + money(res.short) + ". Lost.";
-    if (res.bonusTo && res.bonusTo.length) end += " " + plural(res.bonusTo.length, "bonus card") + ": " + res.bonusTo.map(who).join(", ") + ".";
+    if (res.bonusTo && res.bonusTo.length) end += " Everyone draws " + (res.bonus === 2 ? "two bonus cards." : "a bonus card.");
     return name + ": " + (said ? said + ". " : "") + end;
   }
 
@@ -313,7 +314,8 @@
     });
     var size = S.sizes ? S.sizes[seat] : g.hands[seat].length, mini = el("span", { class: "mini-hand", title: plural(size, "card") + " in hand" });
     if (seat !== 0 && S.settings.peek && !S.sizes) g.hands[seat].forEach(function (c) { mini.appendChild(miniCard(c)); });
-    else for (var i = 0; i < size; i++) mini.appendChild(el("i"));
+    else if (size <= PIPS) for (var i = 0; i < size; i++) mini.appendChild(el("i"));
+    else { mini.className += " many"; mini.appendChild(el("i")); mini.appendChild(el("i")); mini.appendChild(el("i")); mini.appendChild(el("b", { text: String(size) })); }
     var name = el("div", { class: "lane-name" }, [el("span", { class: "who", text: who(seat) }), mini]);
     return el("div", { class: "lane" + (seat === 0 ? " you" : "") }, [name, track]);
   }
@@ -351,13 +353,6 @@
     return el("span", { class: "stampmark" + (res.covered ? "" : " bad"), text: res.covered ? (res.exact ? "Exact" : "Paid") : "Lost" });
   }
 
-  /* Who drew the bonus cards, in words. */
-  function bonusText(seats) {
-    var n = {}, order = [];
-    seats.forEach(function (s) { if (!n[s]) { n[s] = 0; order.push(s); } n[s]++; });
-    return order.map(function (s) { return (seats.length > 1 ? (n[s] === seats.length ? "both" : "one") + " for " : "for ") + (s === 0 ? "you" : who(s)); }).join(", ");
-  }
-
   /* One line that says where things stand. It lives in the tray with your cash, so it is always on screen. */
   function statusText() {
     var g = S.g, res = S.res;
@@ -372,7 +367,7 @@
     }
     if (S.phase === "counting") return "Counting the pile.";
     if (S.phase === "result") {
-      var bonus = res.bonusTo && res.bonusTo.length ? (res.bonusTo.length === 2 ? " Two bonus cards: " : " A bonus card ") + bonusText(res.bonusTo) + "." : "";
+      var bonus = res.bonusTo && res.bonusTo.length ? (res.bonus === 2 ? " Everyone draws two bonus cards." : " Everyone draws a bonus card.") : "";
       var drew = res.drew && res.drew[0] ? " You drew back up." : "";
       if (res.type === "house") return who(res.seat) + (res.seat === 0 ? " call" : " calls") + " it on the house. The check is won and every stack went back." + drew;
       if (res.how === "passed") return "Nobody put anything in. The table let this one go.";
@@ -383,7 +378,7 @@
         if (res.changeUsed) return "Paid, with Loose change covering the last " + money(res.changeUsed) + "." + bonus + drew;
         return "Paid, " + money(res.tip) + " over." + bonus + drew;
       }
-      return "Short by " + money(res.short) + ". The check is lost and the pile is gone." + (bonus ? " Still, that close earns" + bonus.replace(/^ A bonus card/, " a bonus card") : "") + drew;
+      return "Short by " + money(res.short) + ". The check is lost and the pile is gone." + (bonus ? " Still, that close earns everyone a bonus card." : "") + drew;
     }
     if (S.phase === "over") return "You won " + g.wins + " of " + g.nightLength + ". " + E.home(g.wins, g.nightLength) + ".";
     return "";
@@ -415,8 +410,8 @@
   /* Shown on the check before the first flip: the night and the AIs' habits in four lines. */
   function primer() {
     return el("ul", { class: "primer" }, [
-      el("li", null, [el("b", { text: "Tonight: " }), "five checks, and the hand you were dealt is all the cash you get. Each check gets one round. Cover it and it\u2019s won. Come up short and it\u2019s lost, and the pile is gone either way."]),
-      el("li", null, [el("b", { text: "Bonus cards: " }), "land within $1 of a check and the table draws one. Land on it exactly and it draws two."]),
+      el("li", null, [el("b", { text: "Tonight: " }), "five checks, one round each, and hands never refill. Cover a check and it\u2019s won. Come up short and it\u2019s lost, and the pile is gone either way."]),
+      el("li", null, [el("b", { text: "Bonus cards: " }), "the only new cash. Land within $1 of a check and everyone draws a card. Land on it exactly and everyone draws two."]),
       el("li", null, [el("b", { text: "The AIs: " }), "if a check costs too much of what the table has left, they all sit out before the first beat. Otherwise big bills go in first, a beat for each kind, and a stack\u2019s thickness is how many."]),
       el("li", null, ["They read your stacks the same way. A big stack from you straight after the flip can pull them into a check they were about to let go."])
     ]);
@@ -439,12 +434,16 @@
   function handCard(c, idx, live) {
     var pressed = S.sel.indexOf(c.id) >= 0;
     var kids, cls = "card ";
-    if (c.k === "cash") { cls += "c" + c.v; kids = [el("span", { class: "corner", text: String(c.v) }), document.createTextNode(money(c.v))]; }
-    else { cls += "sp" + (c.k === "lint" ? " lint" : ""); kids = [el("span", { class: "what" }, [SPECIAL[c.k].what, el("small", { text: SPECIAL[c.k].small })])]; }
+    if (c.k === "cash") { cls += "c" + c.v; kids = [el("span", { class: "corner", text: String(c.v) }), el("span", { class: "face", text: money(c.v) })]; }
+    else {
+      cls += "sp" + (c.k === "lint" ? " lint" : "");
+      kids = [el("span", { class: "corner", text: SPECIAL[c.k].mini }), el("span", { class: "face what" }, [SPECIAL[c.k].what, el("small", { text: SPECIAL[c.k].small })])];
+      if (SPECIAL[c.k].edge) kids.push(el("span", { class: "edge", text: SPECIAL[c.k].edge }));       // read up the side when only a strip shows
+    }
     if (S.fresh[c.id]) cls += " new";
     return el("button", {
       class: cls, type: "button", "data-id": String(c.id), "aria-pressed": pressed ? "true" : "false", disabled: !live,
-      "aria-label": (c.k === "cash" ? money(c.v) : SPECIAL[c.k].what) + (idx < 9 ? ", key " + (idx + 1) : ""),
+      "aria-label": (c.k === "cash" ? money(c.v) : SPECIAL[c.k].what) + (idx < 10 ? ", key " + ((idx + 1) % 10) : ""),
       onclick: function () { toggle(c.id); }
     }, kids);
   }
@@ -477,7 +476,7 @@
     var onTable = S.moves.some(function (m) { return m.seat === 0 && !m.out && !m.house; });
     if ((S.phase === "round" || S.phase === "counting") && onTable) return "Everything you had is on the table.";
     if (S.phase === "over") return "Nothing left in your hand.";
-    return "You're out of cards. You sit out until a bonus card comes your way.";
+    return "You're out of cards. You sit out until the table earns bonus cards.";
   }
 
   function renderYou() {
@@ -485,7 +484,7 @@
     var hand = S.handView || g.hands[0];
     you.textContent = "";
     var spent = S.phase === "counting" || (S.phase === "round" && g.moved[0]);
-    you.appendChild(el("div", { class: "hand" + (spent ? " spent" : "") }, hand.length ? hand.map(function (c, i) { return handCard(c, i, live); }) : [el("span", { class: "hint", text: emptyHandNote() })]));
+    you.appendChild(el("div", { class: "hand" + (spent ? " spent" : "") + (hand.length ? "" : " empty") }, hand.length ? hand.map(function (c, i) { return handCard(c, i, live); }) : [el("span", { class: "hint", text: emptyHandNote() })]));
     var actions = el("div", { class: "actions" });
     if (S.phase === "round") {
       actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: chip, text: "Chip in" }));
@@ -495,13 +494,47 @@
     } else if (S.phase === "result") {
       actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: flip, text: "Flip the next check" }));
     } else if (S.phase === "over") {
-      actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: function () { S.night++; newNight(); }, text: "Deal another night" }));
+      actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", onclick: function () { S.night++; newNight(); window.scrollTo(0, 0); var m = $("btn-main"); if (m) m.focus({ preventScroll: true }); }, text: "Deal another night" }));
     } else {
       actions.appendChild(el("button", { class: "btn primary", type: "button", id: "btn-main", disabled: true, text: "Counting" }));
     }
     actions.appendChild(el("p", { class: "status", id: "status", "aria-live": "polite", text: statusText() }));
     you.appendChild(actions);
     refreshSelection();
+    layoutHand();
+  }
+
+  /* A big hand fans out. Every card but the last in a row sits in a slot that can narrow (styles.css), so the
+     cards overlap evenly and each shows its corner. Before a slot gets too narrow to tap, the hand breaks
+     into even rows instead. */
+  function layoutHand() {
+    var hand = document.querySelector("#you .hand");
+    if (!hand) return;
+    var n = hand.querySelectorAll(".card").length;
+    if (!n) { hand.style.gridTemplateColumns = ""; return; }
+    var cols = function (k) { hand.style.gridTemplateColumns = k > 1 ? "repeat(" + (k - 1) + ", minmax(var(--strip), calc(var(--cw) + var(--gap)))) var(--cw)" : "var(--cw)"; };
+    cols(n);
+    var cs = getComputedStyle(hand), cw = parseFloat(cs.getPropertyValue("--cw")) || 64, strip = parseFloat(cs.getPropertyValue("--strip")) || 30;
+    var room = hand.clientWidth;
+    if (room <= 0) return;                                         // not on screen yet; the resize watcher calls again
+    var fit = Math.max(1, Math.floor((room - cw) / strip) + 1);     // the most cards one row can hold
+    var per = n > fit ? Math.ceil(n / Math.ceil(n / fit)) : n;
+    if (per !== n) cols(per);
+    /* When too little of a card shows for its face to be read, the hand turns to its corners, the way a
+       held fan does: every card but the last in a row shows a large corner mark and no face. */
+    var cards = hand.querySelectorAll(".card"), slot = per > 1 && n > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : cw;
+    hand.classList.toggle("tight", slot < (parseFloat(cs.getPropertyValue("--tight")) || 0.86 * cw));
+    for (var i = 0; i < n; i++) cards[i].classList.toggle("end", i === n - 1 || (i + 1) % per === 0);
+  }
+
+  /* On a small screen the tray can cover the foot of the check. Bring the line that matters back above it:
+     the lanes while a round is open, the pile once it is counted. This only ever scrolls down. */
+  function keepInView() {
+    if (S.phase !== "round" && S.phase !== "counting" && S.phase !== "result") return;
+    var tray = $("you"), mark = S.phase === "round" ? $("lanes") : document.querySelector("#foot .pile");
+    if (!tray || !mark) return;
+    var hidden = mark.getBoundingClientRect().bottom + 4 - tray.getBoundingClientRect().top;
+    if (hidden > 0) window.scrollBy(0, Math.ceil(hidden));
   }
 
   function renderLog() {
@@ -512,7 +545,7 @@
     list.scrollTop = list.scrollHeight;
   }
 
-  function render() { renderBar(); renderCheck(); renderYou(); renderLog(); }
+  function render() { renderBar(); renderCheck(); renderYou(); renderLog(); keepInView(); }
 
   /* ---------- settings and sheets ---------- */
   function syncControls() {
@@ -590,8 +623,8 @@
       if (sheetOpen()) { if (e.key === "Escape") closeSheets(); return; }
       var t = e.target, isCard = t && t.classList && t.classList.contains("card");
       var onControl = t && /^(BUTTON|INPUT|SUMMARY|A)$/.test(t.tagName) && !isCard;
-      if (e.key >= "1" && e.key <= "9") {
-        var hand = S.g.hands[0], c = hand[+e.key - 1];
+      if (e.key >= "0" && e.key <= "9") {
+        var hand = S.g.hands[0], c = hand[e.key === "0" ? 9 : +e.key - 1];     // 0 is the tenth card
         if (c && canAct()) { e.preventDefault(); toggle(c.id); }
       } else if (e.key === "Enter" && !onControl) { e.preventDefault(); primary(); }
       else if (e.key === " " && !onControl) {
@@ -601,6 +634,8 @@
       else if ((e.key === "s" || e.key === "S") && canAct()) { e.preventDefault(); sit(); }
     });
     document.addEventListener("visibilitychange", function () { S.last = performance.now(); });
+    var trayWidth = -1, refit = function () { var w = $("you").clientWidth; if (w !== trayWidth) { trayWidth = w; layoutHand(); } };
+    if (window.ResizeObserver) new ResizeObserver(refit).observe($("you")); else window.addEventListener("resize", refit);
   }
 
   /* ---------- start, and survive a reload ---------- */

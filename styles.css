@@ -21,6 +21,10 @@
   --font-body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
   --font-hand: "Reenie Beanie", "Bradley Hand", "Segoe Print", cursive;
   --namew: 118px;
+  --cw: 64px; --ch: 90px;    /* a card in your hand */
+  --gap: 8px;                /* between cards when there is room */
+  --strip: 34px;             /* the least of a card that may show in a fanned hand */
+  --tight: 55px;             /* with less of a card than this showing, its face cannot be read */
   color-scheme: light;
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -81,6 +85,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lane-name .state { font-size: 12px; opacity: .75; }
 .mini-hand { display: flex; gap: 2px; flex-wrap: wrap; }
 .mini-hand i { width: 7px; height: 10px; border-radius: 1.5px; background: #173d30; display: block; }
+.mini-hand.many { align-items: center; gap: 0; }                 /* more cards than pips can say: a small stack and the number */
+.mini-hand.many i { margin-left: -4px; box-shadow: -1px 0 0 var(--check); }
+.mini-hand.many i:first-child { margin-left: 0; box-shadow: none; }
+.mini-hand.many b { font: 900 14px/10px var(--font-display); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .mini-hand .mini { font: 900 11px/14px var(--font-display); height: 15px; min-width: 16px; padding: 0 2px; text-align: center; border-radius: 2px; border: 1px solid var(--rule); }
 .lane-track, .beats { position: relative; }
 .beats { display: grid; font: 700 14px/1 var(--font-display); color: var(--rule); letter-spacing: .05em; padding: 4px 0 0; border-bottom: 2px solid var(--rule); }
@@ -152,18 +160,31 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background-image: radial-gradient(rgba(255, 255, 255, .28) 1px, transparent 1.4px), radial-gradient(rgba(120, 30, 60, .10) 1px, transparent 1.4px);
   background-size: 13px 13px, 17px 17px; background-position: 0 0, 6px 9px;
   box-shadow: 0 -14px 14px -14px rgba(90, 20, 45, .4); }
-.hand { display: flex; gap: 8px; flex-wrap: wrap; min-height: 108px; padding-top: 18px; align-items: flex-end; }   /* headroom for a lifted card */
-.card { position: relative; width: 64px; height: 90px; border-radius: 6px; border: 2px solid var(--cash-20); box-shadow: 0 2px 0 rgba(90, 20, 45, .35); display: grid; place-items: center; padding: 0;
+/* The hand is a row of slots. A slot is as wide as a card and its gap while there is room. When the hand
+   outgrows the row the slots narrow, so each card tucks under the next and shows its corner, like a fan
+   of real cards. app.js sets the columns, and breaks the hand into even rows before a slot gets too narrow to tap. */
+.hand { flex: 1 1 100%; min-width: 0; display: grid; grid-auto-rows: var(--ch); row-gap: 18px; justify-content: start; justify-items: start; align-items: end;
+  min-height: calc(var(--ch) + 18px); padding-top: 18px; }   /* headroom for a lifted card */
+.hand.empty { display: flex; align-items: flex-end; }
+.card { position: relative; width: var(--cw); height: var(--ch); border-radius: 6px; border: 2px solid var(--cash-20); box-shadow: 0 2px 0 rgba(90, 20, 45, .35); display: grid; place-items: center; padding: 0;
   font: 900 30px/1 var(--font-display); transition: transform .12s ease-out, box-shadow .12s ease-out; }
-.card .corner { position: absolute; left: 5px; top: 4px; font: 700 12px/1 var(--font-body); opacity: .8; }
+.card .corner { position: absolute; left: 5px; top: 4px; font: 700 12px/1 var(--font-body); opacity: .85; white-space: nowrap; }
+.card.sp .corner, .card .edge { display: none; }             /* a special card's name says it all until the hand fans tight */
+/* a tight fan: too little of each card shows to read its face, so every card but the last in a row
+   shows a large corner mark instead, and a special card runs a short name up its edge */
+.hand.tight .card:not(.end) .face { visibility: hidden; }
+.hand.tight .card:not(.end) .corner { display: block; left: 5px; top: 5px; font: 900 19px/1 var(--font-display); opacity: 1; letter-spacing: 0; }
+.hand.tight .card.sp:not(.end) .corner { font-size: 16px; }
+.hand.tight .card.sp:not(.end) .edge { display: block; position: absolute; left: 5px; bottom: 6px; writing-mode: vertical-rl; transform: rotate(180deg);
+  font: 700 12px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; }
 .card .what { font: 700 13px/1.05 var(--font-display); letter-spacing: .03em; text-transform: uppercase; padding: 0 4px; text-align: center; }
 .card small { display: block; font: 600 10px/1.15 var(--font-body); text-transform: none; letter-spacing: 0; margin-top: 3px; }
 .card[aria-pressed="true"] { transform: translateY(-14px); box-shadow: 0 16px 0 -8px var(--pen), 0 2px 0 rgba(90, 20, 45, .35); outline: 3px solid var(--pen); outline-offset: 1px; }
 .card:disabled { cursor: default; }
-.hand.spent .card { filter: saturate(.5); opacity: .7; }
+.hand.spent:not(.empty) { filter: saturate(.5); opacity: .7; }   /* dimmed as one piece, so fanned cards do not show through each other */
 .card.new { animation: dealt .35s ease-out; }
 @keyframes dealt { from { transform: translateY(-26px) rotate(-5deg); opacity: 0; } to { transform: none; opacity: 1; } }
-.actions { flex: 1 1 300px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 18px; }
+.actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 18px; }
 .status { flex: 1 1 200px; margin: 0; font-size: 14px; line-height: 1.35; max-width: 44ch; min-height: 38px; display: flex; align-items: center; }
 .btn { border: 2px solid var(--ink); background: #fff; border-radius: 6px; padding: 10px 18px; font: 700 20px/1 var(--font-display); letter-spacing: .04em; text-transform: uppercase; box-shadow: 0 3px 0 var(--ink); }
 .btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
@@ -171,6 +192,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn:disabled { opacity: .45; cursor: default; box-shadow: none; transform: none; }
 .hint { font-size: 13px; opacity: .8; }
 kbd { font: 600 12px/1 var(--font-body); border: 1px solid currentColor; border-radius: 3px; padding: 1px 4px; }
+
+/* wide windows: your cash and the buttons share a row. The buttons keep their width; the hand fans to fit. */
+@media (min-width: 900px) {
+  .you-area { flex-wrap: nowrap; }
+  .hand { flex: 0 1 auto; }
+  .actions { flex: 0 0 380px; }
+}
 
 /* ---- log ---- */
 .log { background: rgba(255, 255, 255, .5); border-radius: 6px; padding: 8px 12px; margin-bottom: 20px; }
@@ -207,14 +235,14 @@ kbd { font: 600 12px/1 var(--font-body); border: 1px solid currentColor; border-
   .gc-item { min-height: 46px; } .gc-item .name { font-size: 38px; } .gc-item .amt { font-size: 48px; }
   .lane { min-height: 40px; }
   .stampmark { font-size: 26px; }
-  .card { width: 56px; height: 78px; font-size: 26px; }
-  .hand { min-height: 96px; }
+  :root { --cw: 56px; --ch: 78px; --tight: 48px; }
+  .card { font-size: 26px; }
   .actions { padding-bottom: 16px; }
 }
 
 /* ---- phones ---- */
 @media (max-width: 620px) {
-  :root { --namew: 74px; }
+  :root { --namew: 74px; --cw: 44px; --ch: 64px; --gap: 6px; --strip: 28px; --tight: 40px; }
   .app { padding: 8px 12px 0; gap: 9px; }
   .bar { gap: 4px 16px; }
   .bar h1 { font-size: 27px; }
@@ -233,8 +261,10 @@ kbd { font: 600 12px/1 var(--font-body); border: 1px solid currentColor; border-
   .pile .sum { font-size: 30px; margin-left: 6px; } .pile .sum.note { font-size: 26px; }
   .stampmark { font-size: 21px; border-width: 3px; padding: 4px 7px 2px; right: 84px; top: -3px; }
   .you-area { margin: 0 -12px; padding: 0 12px 10px; gap: 6px 14px; }
-  .card { width: 44px; height: 64px; font-size: 22px; } .card .corner { display: none; } .card .what { font-size: 10px; } .card small { display: none; }
-  .hand { gap: 6px; min-height: 80px; padding-top: 16px; }
+  .card { font-size: 22px; } .card .corner { display: none; } .card .what { font-size: 10px; } .card small { display: none; }
+  .hand.tight .card:not(.end) .corner { left: 4px; top: 5px; font-size: 17px; } .hand.tight .card.sp:not(.end) .corner { font-size: 14px; }
+  .hand.tight .card.sp:not(.end) .edge { left: 4px; bottom: 5px; font-size: 11px; }
+  .hand { row-gap: 16px; min-height: calc(var(--ch) + 16px); padding-top: 16px; }
   .actions { padding-bottom: 0; flex-basis: 100%; gap: 6px 10px; }
   .status { flex-basis: 100%; font-size: 13px; min-height: 36px; }
   .btn { padding: 11px 14px; font-size: 18px; }
@@ -245,8 +275,11 @@ kbd { font: 600 12px/1 var(--font-body); border: 1px solid currentColor; border-
 @media (max-width: 620px) and (max-height: 600px) {
   .bar h1 { font-size: 22px; }
   .gc-item { min-height: 36px; } .gc-item .name { font-size: 30px; } .gc-item .amt { font-size: 38px; }
-  .lane { min-height: 36px; }
-  .card { width: 40px; height: 58px; font-size: 20px; }
-  .hand { min-height: 72px; padding-top: 14px; }
+  :root { --cw: 40px; --ch: 58px; --strip: 26px; --tight: 36px; }
+  .lane { min-height: 34px; } .lane-name { padding-top: 3px; padding-bottom: 3px; }
+  .pile { min-height: 28px; }
+  .card { font-size: 20px; }
+  .hand.tight .card.sp:not(.end) .edge { font-size: 10px; letter-spacing: .04em; }
+  .hand { min-height: calc(var(--ch) + 14px); padding-top: 14px; }
   .status { min-height: 0; }
 }

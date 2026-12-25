@@ -4,8 +4,8 @@
 
    The night: a handful of checks, one round each. Everyone gets one play per round. Cover the
    check and it is won; come up short and it is lost. The pile is gone either way. Hands do not
-   refill. Landing within a dollar of the check earns the table a bonus card, and landing on it
-   exactly earns two. The score is the number of checks won. */
+   refill. Landing within a dollar of the check earns every player a bonus card, and landing on it
+   exactly earns every player two. The score is the number of checks won. */
 (function (root) {
   "use strict";
 
@@ -187,16 +187,14 @@
     return true;
   }
 
-  /* Bonus cards go to whoever holds the fewest, one at a time; ties go to the seat nearest the Host. */
-  function bonusDraw(g, n) {
-    var to = [];
-    for (var i = 0; i < n && g.deck.length; i++) {
-      var seat = 0;
-      for (var s = 1; s < g.players; s++) if (g.hands[s].length < g.hands[seat].length) seat = s;
-      g.hands[seat].push(g.deck.pop());
-      sortHand(g.hands[seat]);
-      to.push(seat);
-    }
+  /* Bonus cards: everyone draws, one card at a time around the table from the Host, while the ATM lasts.
+     After the last check of the night there is nothing left to pay for, so nobody draws. */
+  function bonusDraw(g, each) {
+    var to = [], s;
+    if (!g.queue.length) return to;
+    for (var lap = 0; lap < each; lap++)
+      for (s = 0; s < g.players && g.deck.length; s++) { g.hands[s].push(g.deck.pop()); to.push(s); }
+    for (s = 0; s < g.players; s++) sortHand(g.hands[s]);
     g.bonusCards += to.length;
     return to;
   }
@@ -204,7 +202,7 @@
   /* The count. Cash first, doubled once per Double. With a Call it even in the pile, a pile in the same
      tens as the check counts as an exact match, whatever the ones. Otherwise Loose change covers up to
      $5 each of any shortfall. Bonus cards go by the pile itself, before any Loose change: on the nose
-     (or called even) is two, a dollar either way is one. */
+     (or called even) is two for every player, a dollar either way is one for every player. */
   function count(g) {
     if (g.phase !== "round" || !everyoneMoved(g)) return null;
     var cash = 0, doubles = 0, changes = 0, evens = 0, lint = 0, cards = [], byStack = [];

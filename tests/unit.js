@@ -39,7 +39,16 @@ expect('Call it even alone pays the $9 Coffee', 9, ['even'], { won: true, exact:
 expect('Call it even with a Double: $40 doubled is $80 for $88', 88, [20, 20, 'double', 'even'], { won: true, exact: true, bonus: 2, evened: true });
 expect('Call it even on $112: $110 to $119', 112, [50, 50, 10, 'even'], { won: true, exact: true, bonus: 2, evened: true });
 expect('Pocket lint adds nothing', 21, [20, 'lint'], { won: false, bonus: 1 });
-// bonus cards go to whoever holds the fewest
-{ const { res, g } = count(21, [20, 1], 2); const ok = res.bonusTo.join() === '0,0' || res.bonusTo.join() === '0,2' || res.bonusTo.length === 2; console.log(ok ? 'ok  ' : 'FAIL', 'two bonus cards drawn:', res.bonusTo.join(','), 'hand sizes after', g.hands.map(h => h.length).join(',')); if (!ok) fails++; }
+// bonus cards: every player draws
+{ const { res, g } = count(21, [20, 1]); const ok = res.bonusTo.length === 8 && g.hands.map(h => h.length).join() === '2,7,7,7'; console.log(ok ? 'ok  ' : 'FAIL', 'exact: every player draws two:', res.bonusTo.join(''), 'hand sizes after', g.hands.map(h => h.length).join(',')); if (!ok) fails++; }
+{ const { res, g } = count(21, [20, 1, 1]); const ok = res.bonusTo.length === 4 && g.hands.map(h => h.length).join() === '1,6,6,6'; console.log(ok ? 'ok  ' : 'FAIL', 'within $1: every player draws one:', res.bonusTo.join(''), 'hand sizes after', g.hands.map(h => h.length).join(',')); if (!ok) fails++; }
+// after the last check of the night nobody draws
+{ const g = E.newGame({ players: 4, specials: true, seed: 7 });
+  g.queue = [{ name: 'Last', amount: 21 }];
+  g.hands[0] = [20, 1].map(card);
+  E.startRound(g); E.chipIn(g, 0, g.hands[0].map(c => c.id), 1); for (let s = 1; s < 4; s++) E.sitOut(g, s, 2);
+  const res = E.count(g);
+  const ok = res.exact && res.bonus === 2 && res.bonusTo.length === 0 && g.bonusCards === 0 && g.phase === 'over' && g.hands.map(h => h.length).join() === '0,5,5,5';
+  console.log(ok ? 'ok  ' : 'FAIL', 'exact on the last check: won, and nobody draws:', 'hand sizes after', g.hands.map(h => h.length).join(','), 'phase', g.phase); if (!ok) fails++; }
 console.log(fails ? fails + ' FAILED' : 'all counting cases pass');
 process.exit(fails ? 1 : 0);

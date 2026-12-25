@@ -113,15 +113,27 @@
 
   /* ---- choosing what to put in ---- */
   /* Every total a set of cards can make, each with the fewest cards that make it.
-     With mustHave, only stacks that include a card of that value count. */
+     With mustHave, only stacks that include a card of that value count. Built up one card at a
+     time, so a hand swollen with bonus cards costs no more than a small one. */
   function subsetSums(cash, mustHave) {
-    var n = cash.length, best = {};
-    for (var m = 0; m < (1 << n); m++) {
-      var s = 0, cards = [], has = !mustHave;
-      for (var i = 0; i < n; i++) if (m & (1 << i)) { s += cash[i].v; cards.push(cash[i]); if (cash[i].v === mustHave) has = true; }
-      if (has && (!best[s] || cards.length < best[s].length)) best[s] = cards;
+    var rest = cash, first = null, i, s;
+    if (mustHave) {
+      for (i = 0; i < cash.length; i++) if (cash[i].v === mustHave) { first = cash[i]; break; }
+      if (!first) return {};
+      rest = cash.filter(function (c) { return c !== first; });
     }
-    return best;
+    var best = { 0: [] };
+    for (i = 0; i < rest.length; i++) {
+      var c = rest[i], totals = Object.keys(best).map(Number).sort(function (a, b) { return b - a; });
+      for (s = 0; s < totals.length; s++) {
+        var from = best[totals[s]], to = totals[s] + c.v;
+        if (!best[to] || from.length + 1 < best[to].length) best[to] = from.concat(c);
+      }
+    }
+    if (!first) return best;
+    var out = {};
+    for (var k in best) out[+k + first.v] = [first].concat(best[k]);
+    return out;
   }
   /* In the beat for bill d: the rest exactly if I can make it, otherwise as many d's as fit. */
   function beatStack(cash, d, rem) {
